@@ -1,34 +1,160 @@
-import type { Metadata } from 'next';
-import Image from 'next/image';
+'use client';
 
-export const metadata: Metadata = {
-  title: '扣子编程 - AI 开发伙伴',
-  description: '扣子编程，你的 AI 开发伙伴已就位',
-};
+import { useState, useEffect, useCallback } from 'react';
+import { Plus, Network, MessageCircle, Sparkles, Loader2 } from 'lucide-react';
+import { NoteInput } from './components/note-input';
+import { NoteList } from './components/note-list';
+import { KnowledgeGraph } from './components/knowledge-graph';
+import { ChatPanel } from './components/chat-panel';
+
+interface Note {
+  id: string;
+  content: string;
+  summary: string | null;
+  created_at: string;
+  updated_at: string;
+  tags: { id: string; name: string; color: string }[];
+}
+
+type Tab = 'notes' | 'graph' | 'chat';
 
 export default function Home() {
+  const [activeTab, setActiveTab] = useState<Tab>('notes');
+  const [notes, setNotes] = useState<Note[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [showInput, setShowInput] = useState(false);
+  const [analyzingId, setAnalyzingId] = useState<string | null>(null);
+
+  const fetchNotes = useCallback(async () => {
+    try {
+      const res = await fetch('/api/notes');
+      const data = await res.json();
+      if (data.notes) setNotes(data.notes);
+    } catch (err) {
+      console.error('获取笔记失败:', err);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchNotes();
+  }, [fetchNotes]);
+
+  const handleCreateNote = async (content: string) => {
+    const res = await fetch('/api/notes', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content }),
+    });
+    const data = await res.json();
+    if (data.note) {
+      setNotes((prev) => [data.note, ...prev]);
+      setShowInput(false);
+
+      // 自动触发 AI 分析
+      setAnalyzingId(data.note.id);
+      try {
+        const aiRes = await fetch('/api/notes/ai', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ note_id: data.note.id }),
+        });
+        await aiRes.json();
+      } catch (err) {
+        console.error('AI 分析失败:', err);
+      } finally {
+        setAnalyzingId(null);
+        fetchNotes(); // 刷新以获取 AI 生成的标签和关联
+      }
+    }
+  };
+
+  const handleDeleteNote = async (id: string) => {
+    await fetch(`/api/notes/${id}`, { method: 'DELETE' });
+    setNotes((prev) => prev.filter((n) => n.id !== id));
+  };
+
+  const tabs: { key: Tab; label: string; icon: React.ReactNode }[] = [
+    { key: 'notes', label: '笔记', icon: <Sparkles className="w-4 h-4" /> },
+    { key: 'graph', label: '网络', icon: <Network className="w-4 h-4" /> },
+    { key: 'chat', label: '对话', icon: <MessageCircle className="w-4 h-4" /> },
+  ];
+
   return (
-    <div className="flex h-full items-center justify-center bg-background text-foreground transition-colors duration-300 dark:bg-background dark:text-foreground overflow-hidden min-h-screen">
-      {/* 主容器 */}
-      <main className="flex w-full h-full max-w-3xl flex-col items-center justify-center px-16 py-32 sm:items-center">
-        <div className="flex flex-col items-center justify-between gap-4">
-           <Image
-            src="https://lf-coze-web-cdn.coze.cn/obj/eden-cn/lm-lgvj/ljhwZthlaukjlkulzlp/coze-coding/icon/coze-coding.gif"
-            alt="扣子编程 Logo"
-            width={156}
-            height={130}
-          />
-          <div>
-            <div className="flex flex-col items-center gap-2 text-center sm:items-center sm:text-center">
-              <h1 className="max-w-xl text-base font-semibold leading-tight tracking-tight text-foreground dark:text-foreground">
-                应用开发中
-              </h1>
-              <p className="max-w-2xl text-sm leading-8 text-muted-foreground dark:text-muted-foreground">
-                请稍后，页面即将呈现
-              </p>
-            </div>
-          </div>
+    <div className="min-h-screen bg-background">
+      {/* 顶部导航 */}
+      <header className="sticky top-0 z-10 bg-background/80 backdrop-blur-sm border-b border-border">
+        <div className="max-w-2xl mx-auto px-6 h-14 flex items-center justify-between">
+          <h1 className="text-lg font-semibold text-foreground font-serif tracking-wide">
+            MindDrop
+          </h1>
+          <nav className="flex items-center gap-1">
+            {tabs.map((tab) => (
+              <button
+                key={tab.key}
+                onClick={() => setActiveTab(tab.key)}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm transition-colors duration-200 ${
+                  activeTab === tab.key
+                    ? 'bg-secondary text-foreground'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-secondary/50'
+                }`}
+              >
+                {tab.icon}
+                <span className="hidden sm:inline">{tab.label}</span>
+              </button>
+            ))}
+          </nav>
         </div>
+      </header>
+
+      {/* 主内容区 */}
+      <main className="max-w-2xl mx-auto px-6 py-8">
+        {/* 笔记视图 */}
+        {activeTab === 'notes' && (
+          <div className="space-y-8">
+            {/* 输入区域 */}
+            {!showInput ? (
+              <button
+                onClick={() => setShowInput(true)}
+                className="w-full flex items-center gap-3 px-5 py-4 rounded-lg border border-dashed border-border text-muted-foreground hover:text-foreground hover:border-primary/40 transition-all duration-200 group"
+              >
+                <Plus className="w-5 h-5 group-hover:text-primary transition-colors" />
+                <span className="text-sm">写下此刻的想法...</span>
+              </button>
+            ) : (
+              <NoteInput
+                onSubmit={handleCreateNote}
+                onCancel={() => setShowInput(false)}
+              />
+            )}
+
+            {/* 笔记列表 */}
+            {loading ? (
+              <div className="flex justify-center py-16">
+                <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
+              </div>
+            ) : notes.length === 0 ? (
+              <div className="text-center py-16">
+                <p className="text-muted-foreground text-sm">
+                  还没有笔记。写下你的第一个想法吧。
+                </p>
+              </div>
+            ) : (
+              <NoteList
+                notes={notes}
+                analyzingId={analyzingId}
+                onDelete={handleDeleteNote}
+              />
+            )}
+          </div>
+        )}
+
+        {/* 知识网络视图 */}
+        {activeTab === 'graph' && <KnowledgeGraph />}
+
+        {/* 对话视图 */}
+        {activeTab === 'chat' && <ChatPanel />}
       </main>
     </div>
   );
