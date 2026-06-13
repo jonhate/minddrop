@@ -188,7 +188,7 @@ ${recentNotesText || '（暂无）'}
           .insert({
             source_note_id: smaller,
             target_note_id: larger,
-            strength: link.strength.toFixed(2),
+            strength: Number(link.strength.toFixed(2)),
             reason: link.reason,
           });
 

@@ -50,6 +50,7 @@ export function KnowledgeGraph() {
 
   useEffect(() => {
     if (!data || !svgRef.current || !containerRef.current) return;
+    if (!data.nodes || data.nodes.length === 0) return;
 
     const container = containerRef.current;
     const width = container.clientWidth;

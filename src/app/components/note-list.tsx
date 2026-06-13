@@ -22,7 +22,9 @@ export function NoteList({ notes, analyzingId, onDelete }: NoteListProps) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const formatDate = (dateStr: string) => {
+    if (!dateStr) return '';
     const d = new Date(dateStr);
+    if (isNaN(d.getTime())) return '';
     const now = new Date();
     const diff = now.getTime() - d.getTime();
     const mins = Math.floor(diff / 60000);
@@ -39,6 +41,7 @@ export function NoteList({ notes, analyzingId, onDelete }: NoteListProps) {
   return (
     <div className="space-y-3">
       {notes.map((note, index) => {
+        if (!note || !note.id) return null;
         const isExpanded = expandedId === note.id;
         const isAnalyzing = analyzingId === note.id;
 
@@ -81,7 +84,7 @@ export function NoteList({ notes, analyzingId, onDelete }: NoteListProps) {
                 </div>
 
                 {/* 标签 */}
-                {note.tags.length > 0 && (
+                {note.tags && note.tags.length > 0 && (
                   <div className="flex flex-wrap gap-1.5 mt-2.5">
                     {note.tags.map((tag) => (
                       <span

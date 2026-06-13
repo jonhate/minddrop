@@ -6,6 +6,7 @@ import { NoteInput } from './components/note-input';
 import { NoteList } from './components/note-list';
 import { KnowledgeGraph } from './components/knowledge-graph';
 import { ChatPanel } from './components/chat-panel';
+import { ErrorBoundary } from './components/error-boundary';
 
 interface Note {
   id: string;
@@ -49,24 +50,21 @@ export default function Home() {
     });
     const data = await res.json();
     if (data.note) {
-      setNotes((prev) => [data.note, ...prev]);
+      // 确保 tags 字段始终存在
+      const noteWithTags = { ...data.note, tags: data.note.tags || [] };
+      setNotes((prev) => [noteWithTags, ...prev]);
       setShowInput(false);
 
-      // 自动触发 AI 分析
+      // 自动触发 AI 分析（非阻塞，失败不影响页面）
       setAnalyzingId(data.note.id);
-      try {
-        const aiRes = await fetch('/api/notes/ai', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ note_id: data.note.id }),
-        });
-        await aiRes.json();
-      } catch (err) {
-        console.error('AI 分析失败:', err);
-      } finally {
-        setAnalyzingId(null);
-        fetchNotes(); // 刷新以获取 AI 生成的标签和关联
-      }
+      fetch('/api/notes/ai', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ note_id: data.note.id }),
+      })
+        .then(() => fetchNotes())
+        .catch((err) => console.error('AI 分析失败:', err))
+        .finally(() => setAnalyzingId(null));
     }
   };
 
@@ -112,49 +110,59 @@ export default function Home() {
       <main className="max-w-2xl mx-auto px-6 py-8">
         {/* 笔记视图 */}
         {activeTab === 'notes' && (
-          <div className="space-y-8">
-            {/* 输入区域 */}
-            {!showInput ? (
-              <button
-                onClick={() => setShowInput(true)}
-                className="w-full flex items-center gap-3 px-5 py-4 rounded-lg border border-dashed border-border text-muted-foreground hover:text-foreground hover:border-primary/40 transition-all duration-200 group"
-              >
-                <Plus className="w-5 h-5 group-hover:text-primary transition-colors" />
-                <span className="text-sm">写下此刻的想法...</span>
-              </button>
-            ) : (
-              <NoteInput
-                onSubmit={handleCreateNote}
-                onCancel={() => setShowInput(false)}
-              />
-            )}
+          <ErrorBoundary>
+            <div className="space-y-8">
+              {/* 输入区域 */}
+              {!showInput ? (
+                <button
+                  onClick={() => setShowInput(true)}
+                  className="w-full flex items-center gap-3 px-5 py-4 rounded-lg border border-dashed border-border text-muted-foreground hover:text-foreground hover:border-primary/40 transition-all duration-200 group"
+                >
+                  <Plus className="w-5 h-5 group-hover:text-primary transition-colors" />
+                  <span className="text-sm">写下此刻的想法...</span>
+                </button>
+              ) : (
+                <NoteInput
+                  onSubmit={handleCreateNote}
+                  onCancel={() => setShowInput(false)}
+                />
+              )}
 
-            {/* 笔记列表 */}
-            {loading ? (
-              <div className="flex justify-center py-16">
-                <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
-              </div>
-            ) : notes.length === 0 ? (
-              <div className="text-center py-16">
-                <p className="text-muted-foreground text-sm">
-                  还没有笔记。写下你的第一个想法吧。
-                </p>
-              </div>
-            ) : (
-              <NoteList
-                notes={notes}
-                analyzingId={analyzingId}
-                onDelete={handleDeleteNote}
-              />
-            )}
-          </div>
+              {/* 笔记列表 */}
+              {loading ? (
+                <div className="flex justify-center py-16">
+                  <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
+                </div>
+              ) : notes.length === 0 ? (
+                <div className="text-center py-16">
+                  <p className="text-muted-foreground text-sm">
+                    还没有笔记。写下你的第一个想法吧。
+                  </p>
+                </div>
+              ) : (
+                <NoteList
+                  notes={notes}
+                  analyzingId={analyzingId}
+                  onDelete={handleDeleteNote}
+                />
+              )}
+            </div>
+          </ErrorBoundary>
         )}
 
         {/* 知识网络视图 */}
-        {activeTab === 'graph' && <KnowledgeGraph />}
+        {activeTab === 'graph' && (
+          <ErrorBoundary>
+            <KnowledgeGraph />
+          </ErrorBoundary>
+        )}
 
         {/* 对话视图 */}
-        {activeTab === 'chat' && <ChatPanel />}
+        {activeTab === 'chat' && (
+          <ErrorBoundary>
+            <ChatPanel />
+          </ErrorBoundary>
+        )}
       </main>
     </div>
   );
