@@ -13,7 +13,7 @@ MindDrop 是一个"第二大脑"工具：极简输入 + AI 驱动的知识网络
 - **Styling**: Tailwind CSS 4
 - **可视化**: D3.js v7 (力导向图)
 - **数据库**: Supabase (PostgREST)
-- **AI**: coze-coding-dev-sdk (LLMClient)
+- **AI**: 通用 OpenAI 兼容 API（支持 OpenAI / 豆包 / DeepSeek / 通义千问等）
 
 ## 目录结构
 
@@ -48,6 +48,20 @@ MindDrop 是一个"第二大脑"工具：极简输入 + AI 驱动的知识网络
 ├── .coze                      # 构建/运行配置
 └── package.json
 ```
+
+## 环境变量
+
+部署前需配置以下环境变量（参考 `.env.example`）：
+
+| 变量名 | 说明 | 必填 |
+|--------|------|------|
+| `LLM_API_KEY` | 大模型 API Key | 是 |
+| `LLM_BASE_URL` | API Base URL（默认 OpenAI） | 否 |
+| `LLM_MODEL` | 模型 ID（默认 `gpt-4o-mini`） | 否 |
+| `COZE_SUPABASE_URL` | Supabase 项目 URL | 是 |
+| `COZE_SUPABASE_SERVICE_ROLE_KEY` | Supabase Service Role Key | 是 |
+
+**支持的 LLM 提供商**：OpenAI、豆包（火山引擎）、DeepSeek、通义千问等所有 OpenAI 兼容 API。
 
 ## 构建和测试命令
 

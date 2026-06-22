@@ -1,6 +1,34 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { LLMClient, Config, HeaderUtils } from 'coze-coding-dev-sdk';
 import { getSupabaseClient } from '@/storage/database/supabase-client';
+
+// 通用 OpenAI 兼容 API 配置（通过环境变量注入）
+const AI_BASE_URL = process.env.AI_BASE_URL || 'https://api.openai.com/v1';
+const AI_API_KEY = process.env.AI_API_KEY || '';
+const AI_MODEL = process.env.AI_MODEL || 'gpt-4o-mini';
+
+async function callAI(messages: { role: string; content: string }[], temperature = 0.3): Promise<string> {
+  const response = await fetch(`${AI_BASE_URL}/chat/completions`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${AI_API_KEY}`,
+    },
+    body: JSON.stringify({
+      model: AI_MODEL,
+      messages,
+      temperature,
+      stream: false,
+    }),
+  });
+
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`AI API 错误 (${response.status}): ${errText}`);
+  }
+
+  const data = await response.json();
+  return data.choices?.[0]?.message?.content || '';
+}
 
 export async function POST(request: NextRequest) {
   try {
@@ -9,6 +37,13 @@ export async function POST(request: NextRequest) {
 
     if (!note_id) {
       return NextResponse.json({ error: '缺少 note_id' }, { status: 400 });
+    }
+
+    if (!AI_API_KEY) {
+      return NextResponse.json(
+        { error: '未配置 AI_API_KEY 环境变量，请在部署时设置' },
+        { status: 500 }
+      );
     }
 
     const client = getSupabaseClient();
@@ -40,11 +75,7 @@ export async function POST(request: NextRequest) {
 
     if (recentError) throw new Error(`查询最近笔记失败: ${recentError.message}`);
 
-    // 使用 LLM 分析
-    const customHeaders = HeaderUtils.extractForwardHeaders(request.headers);
-    const config = new Config();
-    const llmClient = new LLMClient(config, customHeaders);
-
+    // 使用通用 AI API 分析
     const existingTagNames = (existingTags || []).map((t: { name: string }) => t.name).join('、');
     const recentNotesText = (recentNotes || [])
       .map((n: { id: string; content: string; summary: string | null }, i: number) =>
@@ -79,10 +110,7 @@ ${recentNotesText || '（暂无）'}
 - links 仅关联真正有语义关联的笔记，strength 0-1 表示关联强度
 - 如果最近笔记中没有相关笔记，links 可以为空数组`;
 
-    const response = await llmClient.invoke(
-      [{ role: 'user', content: prompt }],
-      { model: 'doubao-seed-2-0-lite-260215', temperature: 0.3 }
-    );
+    const aiContent = await callAI([{ role: 'user', content: prompt }], 0.3);
 
     // 解析 AI 返回
     let aiResult: {
@@ -92,7 +120,7 @@ ${recentNotesText || '（暂无）'}
     };
 
     try {
-      const jsonMatch = response.content.match(/\{[\s\S]*\}/);
+      const jsonMatch = aiContent.match(/\{[\s\S]*\}/);
       if (jsonMatch) {
         aiResult = JSON.parse(jsonMatch[0]);
       } else {

@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { LLMClient, Config, HeaderUtils } from 'coze-coding-dev-sdk';
 import { getSupabaseClient } from '@/storage/database/supabase-client';
+
+// 通用 OpenAI 兼容 API 配置（通过环境变量注入）
+const AI_BASE_URL = process.env.AI_BASE_URL || 'https://api.openai.com/v1';
+const AI_API_KEY = process.env.AI_API_KEY || '';
+const AI_MODEL = process.env.AI_MODEL || 'gpt-4o-mini';
 
 export async function POST(request: NextRequest) {
   try {
@@ -9,6 +13,13 @@ export async function POST(request: NextRequest) {
 
     if (!question || typeof question !== 'string' || question.trim().length === 0) {
       return NextResponse.json({ error: '问题不能为空' }, { status: 400 });
+    }
+
+    if (!AI_API_KEY) {
+      return NextResponse.json(
+        { error: '未配置 AI_API_KEY 环境变量，请在部署时设置' },
+        { status: 500 }
+      );
     }
 
     const client = getSupabaseClient();
@@ -53,10 +64,6 @@ export async function POST(request: NextRequest) {
       })
       .join('\n');
 
-    const customHeaders = HeaderUtils.extractForwardHeaders(request.headers);
-    const config = new Config();
-    const llmClient = new LLMClient(config, customHeaders);
-
     const systemPrompt = `你是用户的"第二大脑"，一个知识管理助手。你可以访问用户的所有笔记内容。
 
 请根据用户的知识库回答用户的问题。回答时：
@@ -69,24 +76,77 @@ export async function POST(request: NextRequest) {
 用户的知识库：
 ${knowledgeContext}`;
 
-    const stream = llmClient.stream(
-      [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: question },
-      ],
-      { model: 'doubao-seed-2-0-lite-260215', temperature: 0.7 }
-    );
+    // 调用 OpenAI 兼容 API（流式）
+    const aiResponse = await fetch(`${AI_BASE_URL}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${AI_API_KEY}`,
+      },
+      body: JSON.stringify({
+        model: AI_MODEL,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: question },
+        ],
+        temperature: 0.7,
+        stream: true,
+      }),
+    });
 
+    if (!aiResponse.ok) {
+      const errText = await aiResponse.text();
+      throw new Error(`AI API 错误 (${aiResponse.status}): ${errText}`);
+    }
+
+    // 将 OpenAI SSE 流转换为统一格式
     const encoder = new TextEncoder();
+    const decoder = new TextDecoder();
+
     const readable = new ReadableStream({
       async start(controller) {
         try {
-          for await (const chunk of stream) {
-            if (chunk.content) {
-              const text = typeof chunk.content === 'string' ? chunk.content : chunk.content.toString();
-              controller.enqueue(encoder.encode(`data: ${JSON.stringify({ content: text })}\n\n`));
+          const reader = aiResponse.body?.getReader();
+          if (!reader) {
+            controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+            controller.close();
+            return;
+          }
+
+          let buffer = '';
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split('\n');
+            buffer = lines.pop() || '';
+
+            for (const line of lines) {
+              const trimmed = line.trim();
+              if (!trimmed || !trimmed.startsWith('data: ')) continue;
+
+              const data = trimmed.slice(6);
+              if (data === '[DONE]') {
+                controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+                controller.close();
+                return;
+              }
+
+              try {
+                const parsed = JSON.parse(data);
+                const content = parsed.choices?.[0]?.delta?.content;
+                if (content) {
+                  controller.enqueue(
+                    encoder.encode(`data: ${JSON.stringify({ content })}\n\n`)
+                  );
+                }
+              } catch {
+                // 忽略解析错误
+              }
             }
           }
+
           controller.enqueue(encoder.encode('data: [DONE]\n\n'));
           controller.close();
         } catch (err) {
